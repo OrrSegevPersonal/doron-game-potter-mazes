@@ -3,18 +3,24 @@ const Game = {
   state: "CHARACTER_SELECT",
 
   init() {
-    this.canvas = document.getElementById("maze-canvas");
-    this.ctx = this.canvas.getContext("2d");
-    this.cell = 20;
+    this._initRenderer();
+    this.mapRenderer = new Renderer2D();
+    this.mapRenderer.init(document.getElementById("map-canvas"));
 
     this.magic = new MagicManager();
 
     UI.init();
-    Input.init((dir) => this.onMove(dir));
+    Sound.init();
+    const soundBtn = document.getElementById("hud-sound");
+    UI.setSoundIcon(Sound.muted);
+    soundBtn.onclick = () => UI.setSoundIcon(Sound.toggle());
+    Input.init((dir) => this.onMove(dir), () => this.toggleMap());
+    document.getElementById("hud-map").onclick = () => this.openMap();
 
-    window.addEventListener("resize", () => {
-      if (this.state === "PLAYING") { this._resizeCanvas(); }
-    });
+    // The stage changes size when the HUD/D-pad show or hide, not only on window resize.
+    const stage = document.getElementById("stage");
+    if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe(stage);
+    window.addEventListener("resize", () => this._resize());
 
     // Leaderboard button on the main screen (persists across menu shows)
     document.getElementById("open-board-btn").onclick = () => {
@@ -33,6 +39,7 @@ const Game = {
     this.showMenu();
 
     // Main render/update loop
+    this.lastFrame = performance.now();
     const loop = (now) => {
       this._tick(now);
       requestAnimationFrame(loop);
@@ -58,13 +65,16 @@ const Game = {
   // ---------- menu ----------
   showMenu() {
     this.state = "CHARACTER_SELECT";
+    Sound.stopMusic();
     UI.characterSelect(Storage.getBest(), (char) => this.startRun(char));
   },
 
   // ---------- run / level lifecycle ----------
   startRun(character) {
     this.character = character;
-    this.playerEmoji = (HOUSES[character] || HOUSES.gryffindor).emoji;
+    const house = HOUSES[character] || HOUSES.gryffindor;
+    this.playerEmoji = house.emoji;
+    this.houseColor = house.color;
     RNG.seed(CONFIG.SEED);
     this.level = 1;
     this.startTime = performance.now();
@@ -85,7 +95,12 @@ const Game = {
     UI.hideAllOverlays();
     UI.setPlaying(true);
     UI.setHud(this.level, this._magicActive(), this.magicPieces);
-    this._resizeCanvas();
+    this.renderer.buildLevel(this.maze, this.gates, this.playerEmoji, {
+      theme: this.level - 1, houseColor: this.houseColor,
+    });
+    this._resize();
+    UI.toast("מבוך " + this.level + " · " + CONFIG.LEVEL_NAMES[this.level - 1]);
+    Sound.startMusic(this.level - 1);
   },
 
   // Magic is a feature from maze 2 onward — controls whether the HUD chip shows.
@@ -95,20 +110,37 @@ const Game = {
 
   // ---------- per-frame tick ----------
   _tick(now) {
-    if (this.state !== "PLAYING") return;
-    UI.setTimer(now - this.startTime);
-    this.magic.ensure(this.maze, this.player, this.gates, now);
-    this.magic.tick(this.maze, this.player, this.gates, now);
-    this._render();
+    const dt = Math.min(100, now - this.lastFrame);
+    this.lastFrame = now;
+    if (this.state === "PLAYING") {
+      UI.setTimer(now - this.startTime);
+      this.magic.ensure(this.maze, this.player, this.gates, now);
+      this.magic.tick(this.maze, this.player, this.gates, now);
+    }
+    // Keep drawing the scene behind riddle/map/level overlays, but not on menus.
+    const inLevel = this.maze && this.state !== "CHARACTER_SELECT" && this.state !== "WIN";
+    if (inLevel && (this.is3d || this.state === "PLAYING")) {
+      this.renderer.render(this._renderState(), now, dt);
+    }
   },
 
   // ---------- movement ----------
   onMove(dir) {
     if (this.state !== "PLAYING") return;
-    if (!this.player.tryMove(dir)) return;
+    if (!this.player.tryMove(dir)) {
+      if (this.renderer.bump) this.renderer.bump(dir);
+      Sound.bump();
+      if (navigator.vibrate) navigator.vibrate(25);
+      return;
+    }
+    Sound.step();
 
     // collect magic
     if (this.magic.tryCollect(this.player)) {
+      const { x, y } = this.player;
+      if (this.renderer.burst) this.renderer.burst(x, y);
+      UI.flyMagic(this.renderer.screenPos ? this.renderer.screenPos(x, y) : null);
+      Sound.magic();
       this.magicPieces = Math.min(CONFIG.MAGIC_TARGET, this.magicPieces + 1);
       if (this.magicPieces >= CONFIG.MAGIC_TARGET) this.magic.stop();
       UI.setHud(this.level, this._magicActive(), this.magicPieces);
@@ -154,11 +186,13 @@ const Game = {
   _answer(index, btn) {
     if (index === this.currentAnswerIndex) {
       UI.markCorrect(btn);
+      Sound.correct();
       UI.disableOptions();
       setTimeout(() => this._passGate(), 500);
     } else {
       this.lives--;
       UI.markWrong(btn);
+      Sound.wrong();
       UI.setLives(this.lives);
       if (this.lives <= 0) {
         UI.disableOptions();
@@ -176,6 +210,7 @@ const Game = {
 
   _passGate() {
     this.currentGate.opened = true;
+    if (!this.currentGate.isExit) Sound.gateOpen();
     if (this.currentGate.isExit) {
       this._completeLevel();
     } else {
@@ -187,6 +222,7 @@ const Game = {
 
   _die() {
     this.state = "DEAD";
+    Sound.lose();
     UI.deathScreen(() => this.startLevel()); // restart same level
   },
 
@@ -195,6 +231,7 @@ const Game = {
       this._win();
     } else {
       this.state = "LEVEL_COMPLETE";
+      Sound.levelUp();
       UI.levelScreen(this.level, () => {
         this.level++;
         this.startLevel();
@@ -204,6 +241,8 @@ const Game = {
 
   _win() {
     this.state = "WIN";
+    Sound.stopMusic();
+    Sound.win();
     const ms = performance.now() - this.startTime;
     this.lastWinMs = ms;
     const isRecord = Storage.saveBest(ms);
@@ -225,100 +264,61 @@ const Game = {
   },
 
   // ---------- rendering ----------
-  _resizeCanvas() {
+  // Pick the 3D renderer when WebGL works; "?2d" in the URL forces the 2D one.
+  _initRenderer() {
     const stage = document.getElementById("stage");
-    const availW = stage.clientWidth - 8;
-    const availH = stage.clientHeight - 8;
-    const side = Math.max(80, Math.min(availW, availH));
-    this.cell = Math.floor(side / this.maze.cols);
-    const px = this.cell * this.maze.cols;
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.style.width = px + "px";
-    this.canvas.style.height = px + "px";
-    this.canvas.width = px * dpr;
-    this.canvas.height = px * dpr;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  },
-
-  _render() {
-    const ctx = this.ctx;
-    const cell = this.cell;
-    const px = cell * this.maze.cols;
-    ctx.clearRect(0, 0, px, px);
-
-    // path background
-    ctx.fillStyle = "#120e2c";
-    ctx.fillRect(0, 0, px, px);
-
-    // gates (draw under player)
-    for (const g of this.gates) {
-      this._drawGate(g);
-    }
-
-    // walls
-    ctx.strokeStyle = "#6a55c8";
-    ctx.lineWidth = Math.max(2, Math.floor(cell * 0.12));
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    for (let y = 0; y < this.maze.rows; y++) {
-      for (let x = 0; x < this.maze.cols; x++) {
-        const c = this.maze.grid[y][x];
-        const x0 = x * cell, y0 = y * cell, x1 = x0 + cell, y1 = y0 + cell;
-        if (c.top) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); }
-        if (c.left) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); }
-        if (c.bottom) { ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); }
-        if (c.right) { ctx.moveTo(x1, y0); ctx.lineTo(x1, y1); }
+    let canvas = document.getElementById("maze-canvas");
+    const force2d = /[?&]2d\b/.test(location.search);
+    if (!force2d && window.Renderer3D) {
+      const r = new window.Renderer3D();
+      if (r.init(canvas)) {
+        stage.classList.add("is-3d");
+        this.renderer = r;
+        this.is3d = true;
+        return;
       }
+      // A canvas that failed a WebGL context can't be trusted for 2D: replace it.
+      const fresh = canvas.cloneNode(false);
+      canvas.replaceWith(fresh);
+      canvas = fresh;
     }
-    ctx.stroke();
-
-    // magic piece
-    if (this.magic.piece) {
-      this._drawEmoji("✨", this.magic.piece.x, this.magic.piece.y, cell * 0.7);
-    }
-
-    // player
-    this._drawEmoji(this.playerEmoji, this.player.x, this.player.y, cell * 0.72);
+    this.renderer = new Renderer2D();
+    this.renderer.init(canvas);
+    this.is3d = false;
   },
 
-  _drawGate(g) {
-    const ctx = this.ctx;
-    const cell = this.cell;
-    const pad = Math.max(2, cell * 0.14);
-    const x = g.x * cell + pad, y = g.y * cell + pad;
-    const w = cell - pad * 2, h = cell - pad * 2;
-    ctx.globalAlpha = g.opened ? 0.28 : 1;
-    ctx.fillStyle = g.isExit ? "#f0c75e" : "#7b5cff";
-    this._roundRect(x, y, w, h, Math.max(3, cell * 0.15));
-    ctx.fill();
-    // label
-    ctx.globalAlpha = g.opened ? 0.4 : 1;
-    ctx.fillStyle = g.isExit ? "#2a1f00" : "#ffffff";
-    ctx.font = "700 " + Math.floor(cell * 0.42) + "px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const label = g.opened ? "✓" : (g.isExit ? "★" : String(g.index));
-    ctx.fillText(label, g.x * cell + cell / 2, g.y * cell + cell / 2);
-    ctx.globalAlpha = 1;
+  _resize() {
+    if (this.maze) this.renderer.resize();
   },
 
-  _roundRect(x, y, w, h, r) {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+  _renderState() {
+    return { player: this.player, gates: this.gates, magicPiece: this.magic.piece };
   },
 
-  _drawEmoji(ch, cx, cy, size) {
-    const ctx = this.ctx;
-    ctx.font = Math.floor(size) + "px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(ch, cx * this.cell + this.cell / 2, cy * this.cell + this.cell / 2);
+  // ---------- minimap (time is frozen while it is open) ----------
+  openMap() {
+    if (this.state !== "PLAYING") return;
+    this.state = "MAP";
+    this.pausedAt = performance.now();
+    UI.showMap(() => this.closeMap());
+    this.mapRenderer.buildLevel(this.maze, this.gates, this.playerEmoji);
+    this.mapRenderer.resize();
+    this.mapRenderer.render(this._renderState());
+  },
+
+  closeMap() {
+    if (this.state !== "MAP") return;
+    const delta = performance.now() - this.pausedAt;
+    this.startTime += delta;
+    this.magic.nextMoveAt += delta; // the sparkle doesn't jump while paused
+    this.state = "PLAYING";
+    UI.hideAllOverlays();
+    UI.setPlaying(true);
+  },
+
+  toggleMap() {
+    if (this.state === "MAP") this.closeMap();
+    else this.openMap();
   },
 };
 

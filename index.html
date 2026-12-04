@@ -20,9 +20,14 @@
         <span id="hud-magic" class="hud-chip magic-chip hidden">✨ 0/3</span>
       </div>
       <div class="hud-right">
+        <button id="hud-sound" class="hud-chip map-chip" aria-label="השתקת צלילים">🔊</button>
+        <button id="hud-map" class="hud-chip map-chip" aria-label="פתיחת המפה (עוצר את הזמן)">🗺️</button>
         <span id="hud-timer" class="hud-chip">00:00</span>
       </div>
     </header>
+
+    <!-- Level name banner -->
+    <div id="toast" class="toast" aria-live="polite"></div>
 
     <!-- Maze canvas -->
     <main id="stage">
@@ -70,6 +75,15 @@
           <button id="open-board-btn" class="ghost-btn">🗺️ מפת הקונדסאים</button>
         </div>
         <p class="credit">פותח ע״י דורון שגב, 2026</p>
+      </div>
+    </section>
+
+    <!-- Minimap (time frozen while open; tap anywhere to close) -->
+    <section id="screen-map" class="overlay hidden">
+      <div class="map-view">
+        <p class="map-view-tag">⏸️ הזמן עצור</p>
+        <div class="map-view-board"><canvas id="map-canvas"></canvas></div>
+        <button class="primary-btn">חזרה למבוך</button>
       </div>
     </section>
 
@@ -148,6 +162,7 @@
           <li><span class="howto-icon">🚪</span><span>בכל מבוך יש 5 שערים. כדי לפתוח שער עלייך לענות נכון על חידה מעולם הארי פוטר.</span></li>
           <li><span class="howto-icon">❤️</span><span>לכל חידה יש 3 חיים. כל תשובה שגויה מסירה אפשרות ולב אחד. אם נגמרו החיים — הרמה מתחילה מחדש.</span></li>
           <li><span class="howto-icon">✨</span><span>מהמבוך השני מופיעים חלקי קסם. אספי 3 כדי לדלג על חידה. החלקים נשמרים בין השלבים עד שמשתמשים בהם!</span></li>
+          <li><span class="howto-icon">🗺️</span><span>הלכת לאיבוד? לחצי על המפה למעלה כדי לראות את כל המבוך. בזמן שהמפה פתוחה השעון עוצר!</span></li>
           <li><span class="howto-icon">⭐</span><span>השער החמישי הוא שער היציאה — עברי אותו כדי לסיים את המבוך ולעבור לשלב הבא.</span></li>
           <li><span class="howto-icon">🗺️</span><span>סיימי את כל 5 המבוכים כדי להיכנס למפת הקונדסאים — לוח התוצאות של השחקנים המהירים.</span></li>
         </ul>
@@ -165,8 +180,11 @@
   <script src="js/player.js"></script>
   <script src="js/magic.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/sound.js"></script>
   <script src="js/input.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/renderer2d.js"></script>
+  <script type="module" src="js/renderer3d.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
