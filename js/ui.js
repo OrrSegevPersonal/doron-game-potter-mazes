@@ -56,6 +56,53 @@ const UI = {
     this.hudTimer.textContent = formatTime(ms);
   },
 
+  // --- Sound button / toast / magic fly-in ---
+  setSoundIcon(muted) {
+    const b = document.getElementById("hud-sound");
+    b.textContent = muted ? "🔇" : "🔊";
+    b.setAttribute("aria-label", muted ? "הפעלת צלילים" : "השתקת צלילים");
+  },
+
+  toast(text) {
+    const el = document.getElementById("toast");
+    el.textContent = text;
+    el.classList.remove("show");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("show");
+  },
+
+  // A ✨ flies from the collected piece (screen point, or null) to the HUD counter.
+  flyMagic(from) {
+    const chip = this.hudMagic;
+    const pulse = () => {
+      chip.classList.remove("pulse");
+      void chip.offsetWidth;
+      chip.classList.add("pulse");
+    };
+    if (!from) { pulse(); return; }
+    const to = chip.getBoundingClientRect();
+    const s = document.createElement("span");
+    s.className = "fly-magic";
+    s.textContent = "✨";
+    s.style.left = from.x + "px";
+    s.style.top = from.y + "px";
+    document.body.appendChild(s);
+    requestAnimationFrame(() => {
+      s.style.transform = "translate(" + (to.left + to.width / 2 - from.x) + "px," +
+        (to.top + to.height / 2 - from.y) + "px) scale(.6)";
+      s.style.opacity = "0.6";
+    });
+    setTimeout(() => { s.remove(); pulse(); }, 650);
+  },
+
+  // --- Minimap overlay (game clock is paused while it shows) ---
+  showMap(onClose) {
+    this.setPlaying(false);
+    this.showOverlay("screen-map");
+    const screen = document.getElementById("screen-map");
+    screen.onclick = (e) => { e.preventDefault(); onClose(); };
+  },
+
   // --- Character select ---
   characterSelect(bestMs, onPick) {
     this.setPlaying(false);

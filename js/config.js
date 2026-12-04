@@ -13,6 +13,9 @@ const CONFIG = {
 
   SWIPE_MIN_PX: 24,         // minimum swipe distance to register a move
 
+  // Each maze has its own look (3D) and music. Index = level - 1.
+  LEVEL_NAMES: ["המרתפים", "מבוך המשוכות", "הספרייה", "היער האסור", "גגות הטירה"],
+
   // seed: null => random each run. Set a number to reproduce mazes in tests.
   SEED: null,
 };
@@ -20,8 +23,8 @@ const CONFIG = {
 // Hogwarts houses — single-codepoint emoji so they render as one glyph on iOS
 // canvas (ZWJ sequences like 🧙‍♀️ split into two glyphs there).
 const HOUSES = {
-  gryffindor: { emoji: "🦁", name: "גריפינדור" },
-  hufflepuff: { emoji: "🦡", name: "הפלפאף" },
-  ravenclaw:  { emoji: "🦅", name: "רייבנקלו" },
-  slytherin:  { emoji: "🐍", name: "סלית׳רין" },
+  gryffindor: { emoji: "🦁", name: "גריפינדור", color: "#ff4a3d" },
+  hufflepuff: { emoji: "🦡", name: "הפלפאף",   color: "#ffd23f" },
+  ravenclaw:  { emoji: "🦅", name: "רייבנקלו",  color: "#4a8dff" },
+  slytherin:  { emoji: "🐍", name: "סלית׳רין",  color: "#3ee07a" },
 };

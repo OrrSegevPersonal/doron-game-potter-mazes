@@ -1,8 +1,9 @@
 // Input: swipe gestures on the play area + on-screen D-pad buttons.
 // Both funnel into a single onMove(dir) callback.
 const Input = {
-  init(onMove) {
+  init(onMove, onToggleMap) {
     this.onMove = onMove;
+    this.onToggleMap = onToggleMap;
 
     // --- D-pad buttons ---
     document.querySelectorAll(".dpad-btn").forEach((btn) => {
@@ -35,7 +36,13 @@ const Input = {
         w: "up", s: "down", a: "left", d: "right",
       };
       const dir = map[e.key];
-      if (dir) { e.preventDefault(); this.onMove(dir); }
+      if (dir) { e.preventDefault(); this.onMove(dir); return; }
+      if ((e.key === "m" || e.key === "M" || e.key === "Escape") && this.onToggleMap) {
+        if (e.key !== "Escape" || !document.getElementById("screen-map").classList.contains("hidden")) {
+          e.preventDefault();
+          this.onToggleMap();
+        }
+      }
     });
   },
 
